@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="グルメキャディ">
 <meta name="application-name" content="グルメキャディ">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=193">
+<link rel="stylesheet" href="css/app.css?v=194">
 </head>
 <body>
 <script>(function(){try{var s=localStorage.getItem('gc_theme');var dark=s==='dark'||(s===null&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(dark)document.body.classList.add('dark');}catch(e){}})();</script>
@@ -447,12 +447,25 @@
         </div>
         <div style="max-height:260px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead id="accExpHead"></thead><tbody id="accExpBody"></tbody></table></div>
       </div>
+      <!-- 撮影モデルの源泉・支払調書（月の集計＝翌月3日ごろ税理士へ、年の集計＝1月初めに税理士へ） -->
+      <div class="card" style="margin-bottom:18px;padding:12px 14px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+          <span style="font-size:12px;font-weight:500;color:var(--text2)">📸 撮影モデルの源泉・支払調書</span>
+          <button class="btn btn-sm" id="accModelModeMonth" onclick="setAccModelMode('month')">月の集計（源泉の納付）</button>
+          <button class="btn btn-sm" id="accModelModeYear" onclick="setAccModelMode('year')">年の集計（支払調書）</button>
+          <select id="accModelPeriod" onchange="renderAccModelLedger()" style="font-size:13px;padding:4px 8px;width:auto"></select>
+          <button class="btn btn-sm" onclick="downloadAccModelCsv()">CSVでダウンロード</button>
+        </div>
+        <div id="accModelSummary" style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:8px"></div>
+        <div style="max-height:300px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead id="accModelHead"></thead><tbody id="accModelBody"></tbody></table></div>
+      </div>
       <!-- サマリー -->
-      <div class="stats-row" style="grid-template-columns:repeat(5,1fr)">
+      <div class="stats-row" style="grid-template-columns:repeat(6,1fr)">
         <div class="stat-card blue"><div class="stat-val" id="acc-count">0</div><div class="stat-label">件数</div></div>
         <div class="stat-card"><div class="stat-val" id="acc-total">¥0</div><div class="stat-label">総額</div></div>
         <div class="stat-card"><div class="stat-val" id="acc-inf">¥0</div><div class="stat-label">インフルエンサー費用</div></div>
         <div class="stat-card"><div class="stat-val" id="acc-creator">¥0</div><div class="stat-label">クリエイター費用</div></div>
+        <div class="stat-card"><div class="stat-val" id="acc-model">¥0</div><div class="stat-label">撮影モデル費用（源泉前）</div></div>
         <div class="stat-card"><div class="stat-val" id="acc-ad">¥0</div><div class="stat-label">広告費</div></div>
       </div>
       <div class="card">
@@ -470,6 +483,7 @@
               <option value="influencer">👤 インフルエンサー</option>
               <option value="creator">🎬 クリエイター</option>
               <option value="ad">📢 広告費</option>
+              <option value="model">📸 撮影モデル</option>
             </select>
             <select id="accFilterStatus" onchange="renderAccounting()" style="font-size:13px;padding:4px 8px;width:auto">
               <option value="">すべて</option>
@@ -1178,6 +1192,7 @@
         <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;cursor:pointer;padding:9px 10px;border-radius:var(--r);border:1px solid var(--border);background:var(--bg3)"><input type="radio" name="invTypeRadio" value="influencer" onchange="onInvoiceTypeChange()" style="width:auto;margin:0" checked> 👤 インフルエンサー</label>
         <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;cursor:pointer;padding:9px 10px;border-radius:var(--r);border:1px solid var(--border);background:var(--bg3)"><input type="radio" name="invTypeRadio" value="creator" onchange="onInvoiceTypeChange()" style="width:auto;margin:0"> 🎬 クリエイター</label>
         <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;cursor:pointer;padding:9px 10px;border-radius:var(--r);border:1px solid var(--border);background:var(--bg3)"><input type="radio" name="invTypeRadio" value="ad" onchange="onInvoiceTypeChange()" style="width:auto;margin:0"> 📢 広告費</label>
+        <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;cursor:pointer;padding:9px 10px;border-radius:var(--r);border:1px solid var(--border);background:var(--bg3)"><input type="radio" name="invTypeRadio" value="model" onchange="onInvoiceTypeChange()" style="width:auto;margin:0"> 📸 撮影モデル</label>
       </div>
     </div>
     <input type="hidden" id="invPayeeType" value="influencer">
@@ -1194,6 +1209,7 @@
     <div id="invInfStoreRow" class="fr">
       <div class="field" id="invInfField"><label>インフルエンサー *</label><select id="invInfId" onchange="updateInvInvoiceNumberDisplay()"><option value="">選択...</option></select></div>
       <div class="field" id="invCreatorField" style="display:none"><label>クリエイター *</label><select id="invCreatorId"><option value="">選択...</option></select></div>
+      <div class="field" id="invModelField" style="display:none"><label>撮影モデルの氏名 *</label><input type="text" id="invModelName" list="invModelNameList" placeholder="請求書の氏名" onchange="fillModelFromName()"><datalist id="invModelNameList"></datalist></div>
       <div class="field" id="invStoreField"><label>店舗<span id="invStoreReq" style="display:none">  *</span></label><select id="invStoreId"><option value="">選択...</option></select></div>
     </div>
     <div class="fr1 field" id="invInfInvoiceRow" style="display:none;margin-top:-4px"><label style="font-size:11px;color:var(--text3);font-weight:400">インボイス登録番号（ここで入力して保存すると、インフルエンサー管理側にも反映されます）</label><input id="invInvoiceNumber" type="text" placeholder="未登録（個人事業者などでインボイス未登録の場合は空欄のまま）"></div>
@@ -1236,6 +1252,19 @@
         <div class="field"><label id="invMakeFeeLabel">制作費</label><input type="number" id="invMakeFee" placeholder="0" oninput="calcInvTotal()"></div>
         <div class="field" id="invCrTransportField"><label>交通費</label><input type="number" id="invCrTransport" placeholder="0" oninput="calcInvTotal()"></div>
         <div class="field" id="invOtherField"><label>その他</label><input type="number" id="invOther" placeholder="0" oninput="calcInvTotal()"></div>
+      </div>
+      <div id="invModelCosts" style="display:none">
+        <div class="fr3">
+          <div class="field"><label>撮影日（確定日） *</label><input type="date" id="invShootDate" onchange="calcInvTotal()"></div>
+          <div class="field"><label>撮影時間（時間）</label><input type="number" id="invShootHours" step="0.5" min="0" placeholder="2" oninput="calcInvTotal()"></div>
+          <div class="field"><label>時給（税込・円）</label><input type="number" id="invHourlyRate" value="1300" oninput="calcInvTotal()"></div>
+        </div>
+        <div class="fr">
+          <div class="field"><label>支払日（空欄なら撮影日の翌月末）</label><input type="date" id="invModelPayDate" onchange="calcInvTotal()"></div>
+          <div class="field"><label>住所（支払調書用）</label><input type="text" id="invModelAddress" placeholder="5万円を超えた人の分に必要"></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;font-weight:400;margin-bottom:8px"><input type="checkbox" id="invModelMyNumber" style="width:auto;margin:0"> マイナンバーを税理士に渡した（番号はこの画面に書かない。渡したかどうかだけ記録）</label>
+        <div id="invModelCalc" style="font-size:12px;color:var(--text2);line-height:1.8"></div>
       </div>
       <div id="invAdCosts" style="display:none">
         <div class="fr">
@@ -1852,25 +1881,25 @@
 </div>
 
 
-<script src="js/vendor/pizzip.min.js?v=193"></script>
-<script src="js/vendor/docxtemplater.min.js?v=193"></script>
-<script src="js/vendor/xlsx.full.min.js?v=193"></script>
-<script src="js/config.js?v=193"></script>
-<script src="js/db.js?v=193"></script>
-<script src="js/utils.js?v=193"></script>
-<script src="js/settings.js?v=193"></script>
-<script src="js/stores.js?v=193"></script>
-<script src="js/schedule.js?v=193"></script>
-<script src="js/casting.js?v=193"></script>
-<script src="js/check.js?v=193"></script>
-<script src="js/accounting.js?v=193"></script>
-<script src="js/plans.js?v=193"></script>
-<script src="js/creators.js?v=193"></script>
-<script src="js/corps.js?v=193"></script>
-<script src="js/faqs.js?v=193"></script>
-<script src="js/orders.js?v=193"></script>
-<script src="js/hearing.js?v=193"></script>
-<script src="js/dashboard.js?v=193"></script>
-<script src="js/app.js?v=193"></script>
+<script src="js/vendor/pizzip.min.js?v=194"></script>
+<script src="js/vendor/docxtemplater.min.js?v=194"></script>
+<script src="js/vendor/xlsx.full.min.js?v=194"></script>
+<script src="js/config.js?v=194"></script>
+<script src="js/db.js?v=194"></script>
+<script src="js/utils.js?v=194"></script>
+<script src="js/settings.js?v=194"></script>
+<script src="js/stores.js?v=194"></script>
+<script src="js/schedule.js?v=194"></script>
+<script src="js/casting.js?v=194"></script>
+<script src="js/check.js?v=194"></script>
+<script src="js/accounting.js?v=194"></script>
+<script src="js/plans.js?v=194"></script>
+<script src="js/creators.js?v=194"></script>
+<script src="js/corps.js?v=194"></script>
+<script src="js/faqs.js?v=194"></script>
+<script src="js/orders.js?v=194"></script>
+<script src="js/hearing.js?v=194"></script>
+<script src="js/dashboard.js?v=194"></script>
+<script src="js/app.js?v=194"></script>
 </body>
 </html>

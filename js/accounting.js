@@ -32,7 +32,11 @@ function openInvoiceModal(id,opts){
   var storeSel=document.getElementById('invStoreId');
   storeSel.innerHTML='<option value="">選択...</option>'+DB.stores.map(function(s){return'<option value="'+s.id+'">'+esc(s.name)+'</option>';}).join('');
   /* フォームリセット */
-  ['invPrFee','invTransport','invFood','invMakeFee','invCrTransport','invOther','invAdFee','invAdMonth','invBillingName','invNote'].forEach(function(fid){var el=document.getElementById(fid);if(el)el.value='';});
+  ['invPrFee','invTransport','invFood','invMakeFee','invCrTransport','invOther','invAdFee','invAdMonth','invBillingName','invNote','invModelName','invShootDate','invShootHours','invModelPayDate','invModelAddress'].forEach(function(fid){var el=document.getElementById(fid);if(el)el.value='';});
+  var hrEl=document.getElementById('invHourlyRate');if(hrEl)hrEl.value=String(MODEL_HOURLY_RATE);
+  var mnEl=document.getElementById('invModelMyNumber');if(mnEl)mnEl.checked=false;
+  var mdl=document.getElementById('invModelNameList');
+  if(mdl)mdl.innerHTML=modelNames().map(function(n){return'<option value="'+esc(n)+'"></option>';}).join('');
   var visitCountEl=document.getElementById('invVisitCount');if(visitCountEl)visitCountEl.value='1';
   if(crSel)crSel.value='';
   var adPlatEl=document.getElementById('invAdPlatform');if(adPlatEl)adPlatEl.value='Meta広告';
@@ -55,6 +59,15 @@ function openInvoiceModal(id,opts){
       if(tr2)tr2.checked=true;
       infSel.value=inv.infId||'';
       if(crSel)crSel.value=inv.creatorId||'';
+      if(pt==='model'){
+        document.getElementById('invModelName').value=inv.modelName||'';
+        document.getElementById('invShootDate').value=inv.shootDate||'';
+        document.getElementById('invShootHours').value=inv.shootHours||'';
+        document.getElementById('invHourlyRate').value=inv.hourlyRate||MODEL_HOURLY_RATE;
+        document.getElementById('invModelPayDate').value=inv.payDate||'';
+        document.getElementById('invModelAddress').value=inv.modelAddress||'';
+        document.getElementById('invModelMyNumber').checked=!!inv.modelMynumberGiven;
+      }
       storeSel.value=inv.storeId||'';
       document.getElementById('invReceivedDate').value=inv.receivedDate||'';
       document.getElementById('invStatus').value=inv.status||'pending';
@@ -150,8 +163,12 @@ function onInvoiceTypeChange(){
   var t=document.querySelector('input[name="invTypeRadio"]:checked');
   var val=t?t.value:'influencer';
   var hid=document.getElementById('invPayeeType');if(hid)hid.value=val;
-  var isInf=val==='influencer',isCreator=val==='creator',isAd=val==='ad';
+  var isInf=val==='influencer',isCreator=val==='creator',isAd=val==='ad',isModel=val==='model';
   var show=function(id,on){var el=document.getElementById(id);if(el)el.style.display=on?'':'none';};
+  show('invModelField',isModel);
+  show('invModelCosts',isModel);
+  show('invTaxModeGroup',!isModel);
+  if(isModel){var inclR=document.querySelector('input[name="invTaxKindRadio"][value="incl"]');if(inclR)inclR.checked=true;}
   show('invInfField',isInf);
   show('invCreatorField',isCreator);
   show('invInfCosts',isInf);
@@ -159,7 +176,7 @@ function onInvoiceTypeChange(){
   show('invAdCosts',isAd);
   show('invReceivedDateField',!isAd);
   show('invAdMonthField',isAd);
-  show('invBillingNameField',!isAd);
+  show('invBillingNameField',!isAd&&!isModel);
   /* 広告費は店舗必須 */
   var req=document.getElementById('invStoreReq');if(req)req.style.display=isAd?'':'none';
   /* キャスティング文脈はインフルエンサーのみ */
@@ -217,7 +234,15 @@ function calcInvTotal(){
   var g=function(id){return Number(document.getElementById(id).value)||0;};
   /* 課税対象（報酬）と実費経費を分離 */
   var taxable,expense;
-  if(val==='creator'){taxable=g('invMakeFee');expense=g('invCrTransport')+g('invOther');}
+  if(val==='model'){
+    taxable=Math.round(g('invShootHours')*g('invHourlyRate'));expense=0;
+    var mc=modelCalc(taxable),pd=document.getElementById('invModelPayDate').value||(document.getElementById('invShootDate').value?modelPayDateOf(document.getElementById('invShootDate').value):'');
+    var calcEl=document.getElementById('invModelCalc');
+    if(calcEl)calcEl.innerHTML='税込 ¥'+mc.incl.toLocaleString()+'　消費税 ¥'+mc.tax.toLocaleString()+'　税抜 ¥'+mc.excl.toLocaleString()
+      +'<br>源泉所得税（税抜×10.21%） ¥'+mc.wh.toLocaleString()+'　<b>振込額 ¥'+mc.net.toLocaleString()+'</b>'
+      +(pd?'<br>支払日 '+pd+'　源泉の納付期限 '+modelPayDeadline(pd):'');
+  }
+  else if(val==='creator'){taxable=g('invMakeFee');expense=g('invCrTransport')+g('invOther');}
   else if(val==='ad'){taxable=g('invAdFee');expense=0;}
   else{taxable=g('invPrFee');expense=g('invTransport')+g('invFood');}
   /* 税区分は「税別／税込／不課税」の3択ボタンで選ぶ。不課税は税率0%、それ以外は
@@ -255,6 +280,25 @@ function saveInvoice(){
       receivedDate:'',
       status:document.getElementById('invStatus').value,
       adFee:num('invAdFee'),
+      note:document.getElementById('invNote').value
+    };
+  }else if(payeeType==='model'){
+    var mName=(document.getElementById('invModelName').value||'').trim();
+    if(!mName){alert('撮影モデルの氏名を入力してください');return;}
+    var mShoot=document.getElementById('invShootDate').value;
+    if(!mShoot){alert('撮影日（確定日）を入力してください');return;}
+    var mHours=num('invShootHours'),mRate=num('invHourlyRate');
+    inv={
+      id:id,payeeType:'model',
+      creatorId:'',infId:'',storeId:storeId,castingId:null,
+      receivedDate:document.getElementById('invReceivedDate').value,
+      status:document.getElementById('invStatus').value,
+      modelName:mName,
+      modelAddress:(document.getElementById('invModelAddress').value||'').trim(),
+      modelMynumberGiven:!!document.getElementById('invModelMyNumber').checked,
+      shootDate:mShoot,shootHours:mHours,hourlyRate:mRate,
+      payDate:document.getElementById('invModelPayDate').value||'',
+      makeFee:Math.round(mHours*mRate),
       note:document.getElementById('invNote').value
     };
   }else if(payeeType==='creator'){
@@ -309,6 +353,7 @@ function saveInvoice(){
   var kind=kindEl?kindEl.value:'excl';
   inv.taxMode=kind==='incl'?'incl':'excl';
   inv.taxRate=kind==='free'?0:TAX_RATE;
+  if(payeeType==='model'){inv.taxMode='incl';inv.taxRate=10;}
   /* 請求書記載名（広告費以外） */
   inv.billingName=(payeeType==='ad')?'':((document.getElementById('invBillingName')||{}).value||'');
   /* 仮の費用（請求書発行前の見込み・経費抜き） */
@@ -360,7 +405,7 @@ function deleteInvoice(id){
   if(currentPage==='casting')renderCasting();
 }
 
-function invMonthOf(inv){return inv.payeeType==='ad'?(inv.adMonth||''):(inv.receivedDate||'').slice(0,7);}
+function invMonthOf(inv){return inv.payeeType==='ad'?(inv.adMonth||''):inv.payeeType==='model'?modelPayMonth(inv):(inv.receivedDate||'').slice(0,7);}
 function invSalesOf(inv){var s=DB.stores.find(function(x){return x.id===inv.storeId;});return s?(s.ourManager||''):'';}
 
 var accShowSettled=false;
@@ -470,8 +515,8 @@ function renderAccounting(){
   });
 
   /* サマリー集計（すべて表示トグル無視・税込ベース） */
-  var totalAll=0,totalInf=0,totalCr=0,totalAd=0;
-  summaryList.forEach(function(inv){var t=invInclTotal(inv);totalAll+=t;if(inv.payeeType==='creator')totalCr+=t;else if(inv.payeeType==='ad')totalAd+=t;else totalInf+=t;});
+  var totalAll=0,totalInf=0,totalCr=0,totalAd=0,totalModel=0;
+  summaryList.forEach(function(inv){var t=invInclTotal(inv);totalAll+=t;if(inv.payeeType==='creator')totalCr+=t;else if(inv.payeeType==='ad')totalAd+=t;else if(inv.payeeType==='model')totalModel+=t;else totalInf+=t;});
   var setVal=function(id,v){var el=document.getElementById(id);if(el)el.textContent=v;};
   /* 経費まとめ：飲食費（インフルエンサー）／交通費（インフルエンサー・クリエイター）／その他（クリエイター） */
   var expFood=0,expTransport=0,expOther=0;
@@ -485,11 +530,13 @@ function renderAccounting(){
   setVal('acc-exp-transport','¥'+expTransport.toLocaleString());
   setVal('acc-exp-other','¥'+expOther.toLocaleString());
   renderAccExpenseBreakdown(summaryList);
+  renderAccModelLedger();
   setVal('acc-count',list.length);
   setVal('acc-total','¥'+totalAll.toLocaleString());
   setVal('acc-inf','¥'+totalInf.toLocaleString());
   setVal('acc-creator','¥'+totalCr.toLocaleString());
   setVal('acc-ad','¥'+totalAd.toLocaleString());
+  setVal('acc-model','¥'+totalModel.toLocaleString());
 
   var tb=document.getElementById('accBody');
   if(!tb)return;
@@ -501,16 +548,19 @@ function renderAccounting(){
     var settled=invSettled(inv);
     var rowStyle=settled?'opacity:0.55;background:var(--bg3)':(inv.isEstimate?'border-left:3px solid var(--amber)':'');
     var type=inv.payeeType||'influencer';
-    var isCreator=type==='creator',isAd=type==='ad';
+    var isCreator=type==='creator',isAd=type==='ad',isModel=type==='model';
     var payeeName=isAd?esc(inv.adPlatform||'広告')
+      :isModel?esc(inv.modelName||'—')
       :isCreator?(function(){var c=(DB.creators||[]).find(function(x){return x.id===inv.creatorId;});return c?esc(c.crName):'—';})()
       :(function(){var i=DB.influencers.find(function(x){return x.id===inv.infId;});return i?esc(i.name):'—';})();
     var storeName2=inv.storeId?(function(){var s=DB.stores.find(function(x){return x.id===inv.storeId;});return s?esc(s.name):'—';})():'—';
     var incl=invInclTotal(inv),excl=invExclTotal(inv);
-    var typeBadge=(isAd?'<span class="badge b-amber">📢 広告費</span>':isCreator?'<span class="badge b-pink">🎬 クリエイター</span>':'<span class="badge b-purple">👤 INF</span>')
+    var typeBadge=(isAd?'<span class="badge b-amber">📢 広告費</span>':isModel?'<span class="badge b-green">📸 撮影モデル</span>':isCreator?'<span class="badge b-pink">🎬 クリエイター</span>':'<span class="badge b-purple">👤 INF</span>')
       +(inv.isEstimate?' <span class="badge" style="background:var(--amber-bg);color:var(--amber);border-color:var(--amber-border)">🔖 仮</span>':'');
     var dateCell=isAd?(inv.adMonth?inv.adMonth+'<span style="color:var(--text3);font-size:11px"> 対象月</span>':'—'):(inv.receivedDate||'—');
+    var mcl=isModel?modelCalc(invInclTotal(inv)):null;
     var breakdown=isAd?[['確定広告費',inv.adFee]]
+      :isModel?[['報酬（税込）',inv.makeFee],['源泉',mcl.wh],['振込額',mcl.net]]
       :isCreator?[['制作費',inv.makeFee],['交通費',inv.crTransport],['その他',inv.other]]
       :[['PR費',inv.prFee],['交通費',inv.transport],['飲食代',inv.food]];
     var breakdownHtml=breakdown.filter(function(b){return b[1];}).map(function(b){return'<span style="white-space:nowrap;color:var(--text3)">'+b[0]+' ¥'+Number(b[1]).toLocaleString()+'</span>';}).join('<span style="color:var(--text3)"> / </span>')||'<span style="color:var(--text3)">—</span>';
@@ -537,14 +587,150 @@ function renderAccounting(){
    交通費・飲食代・その他は実費精算（立替経費）のため税対象外。 */
 function invTaxableOf(inv){
   return inv.payeeType==='ad'?(inv.adFee||0)
-    :inv.payeeType==='creator'?(inv.makeFee||0)
+    :(inv.payeeType==='creator'||inv.payeeType==='model')?(inv.makeFee||0)
     :(inv.prFee||0);
 }
 function invExpenseOf(inv){
-  return inv.payeeType==='ad'?0
+  return (inv.payeeType==='ad'||inv.payeeType==='model')?0
     :inv.payeeType==='creator'?(inv.crTransport||0)+(inv.other||0)
     :(inv.transport||0)+(inv.food||0);
 }
 function invTaxRate(inv){return inv.taxRate!=null?inv.taxRate:10;}
-function invExclTotal(inv){var tax=invTaxableOf(inv),r=invTaxRate(inv)/100;var taxExcl=inv.taxMode==='incl'?Math.round(tax/(1+r)):tax;return taxExcl+invExpenseOf(inv);}
+function invExclTotal(inv){if(inv.payeeType==='model')return modelCalc(inv.makeFee).excl;var tax=invTaxableOf(inv),r=invTaxRate(inv)/100;var taxExcl=inv.taxMode==='incl'?Math.round(tax/(1+r)):tax;return taxExcl+invExpenseOf(inv);}
 function invInclTotal(inv){var tax=invTaxableOf(inv),r=invTaxRate(inv)/100;var taxIncl=inv.taxMode==='incl'?tax:Math.round(tax*(1+r));return taxIncl+invExpenseOf(inv);}
+
+
+/* ========== 撮影モデル（源泉徴収・支払調書の管理） ==========
+   税理士さんの回答（2026-10-26）に基づく。時給は税込。
+   消費税＝税込×10/110の切り捨て、税抜＝税込−消費税、源泉＝税抜×10.21%の切り捨て、振込＝税込−源泉。
+   確定日＝撮影日。支払日は撮影日の翌月末（変更可）。源泉の納付期限は、支払った月の翌月10日。
+   税理士さんへ：毎月＝翌月3日ごろまでに「月の集計」、毎年＝1月の初めに「年の集計」。
+   マイナンバーの番号は保存しない（渡したかどうかだけ記録）。 */
+var MODEL_HOURLY_RATE=1300;
+var MODEL_REPORT_LIMIT=50000; /* 支払調書の対象：年の支払額が5万円を超えた人（税込で判定。2026-10-26 石田） */
+
+function modelCalc(incl){
+  incl=Math.round(Number(incl)||0);
+  var tax=Math.floor(incl*10/110);
+  var excl=incl-tax;
+  var wh=Math.floor(excl*1021/10000);
+  return{incl:incl,tax:tax,excl:excl,wh:wh,net:incl-wh};
+}
+function _mp2(n){return(n<10?'0':'')+n;}
+/* 撮影日（yyyy-mm-dd）の翌月末 */
+function modelPayDateOf(shootDate){
+  var p=String(shootDate||'').split('-');
+  if(p.length<3)return'';
+  var d=new Date(Number(p[0]),Number(p[1])+1,0);
+  return d.getFullYear()+'-'+_mp2(d.getMonth()+1)+'-'+_mp2(d.getDate());
+}
+/* 支払日の翌月10日（源泉の納付期限） */
+function modelPayDeadline(payDate){
+  var p=String(payDate||'').split('-');
+  if(p.length<3)return'';
+  var d=new Date(Number(p[0]),Number(p[1]),10);
+  return d.getFullYear()+'-'+_mp2(d.getMonth()+1)+'-10';
+}
+function modelPayDate(inv){return inv.payDate||modelPayDateOf(inv.shootDate);}
+function modelPayMonth(inv){return(modelPayDate(inv)||'').slice(0,7);}
+function modelNames(){
+  var seen={};
+  (DB.invoices||[]).forEach(function(v){if(v.payeeType==='model'&&v.modelName)seen[v.modelName]=1;});
+  return Object.keys(seen).sort();
+}
+/* 同じ氏名の過去の記録から、住所・マイナンバー受領を引き継ぐ */
+function fillModelFromName(){
+  var name=(document.getElementById('invModelName').value||'').trim();
+  if(!name)return;
+  var past=(DB.invoices||[]).filter(function(v){return v.payeeType==='model'&&v.modelName===name;})
+    .sort(function(a,b){return(b.shootDate||'').localeCompare(a.shootDate||'');});
+  var addrEl=document.getElementById('invModelAddress');
+  if(addrEl&&!addrEl.value){var h=past.find(function(v){return v.modelAddress;});if(h)addrEl.value=h.modelAddress;}
+  var mn=document.getElementById('invModelMyNumber');
+  if(mn&&!mn.checked&&past.some(function(v){return v.modelMynumberGiven;}))mn.checked=true;
+}
+
+var accModelMode='month';
+var _accModelRows=[];
+function setAccModelMode(m){accModelMode=m;var sel=document.getElementById('accModelPeriod');if(sel)sel.value='';renderAccModelLedger();}
+function renderAccModelLedger(){
+  var head=document.getElementById('accModelHead'),body=document.getElementById('accModelBody'),sel=document.getElementById('accModelPeriod'),sum=document.getElementById('accModelSummary');
+  if(!head||!body||!sel)return;
+  var all=(DB.invoices||[]).filter(function(v){return v.payeeType==='model';});
+  var list=all.filter(function(v){return!v.isEstimate;});
+  var estCount=all.length-list.length;
+  var on='background:var(--accent-bg);color:var(--accent);border-color:var(--accent-border)';
+  var mb=document.getElementById('accModelModeMonth'),yb=document.getElementById('accModelModeYear');
+  if(mb)mb.style.cssText=accModelMode==='month'?on:'';
+  if(yb)yb.style.cssText=accModelMode==='year'?on:'';
+  var keyOf=function(v){return accModelMode==='month'?modelPayMonth(v):(v.shootDate||'').slice(0,4);};
+  var periods=[];list.forEach(function(v){var k=keyOf(v);if(k&&periods.indexOf(k)<0)periods.push(k);});
+  periods.sort().reverse();
+  var cur=sel.value;
+  if(periods.indexOf(cur)<0)cur=periods[0]||'';
+  sel.innerHTML=periods.length?periods.map(function(p){return'<option value="'+p+'"'+(p===cur?' selected':'')+'>'+p+(accModelMode==='month'?'（支払月）':'年（撮影日の年）')+'</option>';}).join(''):'<option value="">データなし</option>';
+  var th='padding:6px 8px;font-weight:400;color:var(--text2);text-align:right;border-bottom:1px solid var(--border);white-space:nowrap';
+  var thl=th.replace('text-align:right','text-align:left');
+  var td='padding:6px 8px;text-align:right;border-bottom:1px solid var(--border);white-space:nowrap';
+  var tdl=td.replace('text-align:right','text-align:left');
+  var rows=list.filter(function(v){return keyOf(v)===cur;});
+  _accModelRows=[];
+  var note=estCount?'<div style="color:var(--text3)">※仮の費用（'+estCount+'件）は、請求書が届くまで集計に入れていません</div>':'';
+  if(!cur||!rows.length){
+    head.innerHTML='';body.innerHTML='<tr><td style="padding:10px;color:var(--text3)">撮影モデルの記録はありません（「＋ 費用追加」→「📸 撮影モデル」で登録します）</td></tr>';
+    if(sum)sum.innerHTML=note;
+    return;
+  }
+  if(accModelMode==='month'){
+    rows.sort(function(a,b){return(a.shootDate||'').localeCompare(b.shootDate||'');});
+    var tot={incl:0,tax:0,excl:0,wh:0,net:0},names={};
+    head.innerHTML='<tr><th style="'+thl+'">確定日（撮影日）</th><th style="'+thl+'">支払日</th><th style="'+thl+'">氏名</th><th style="'+th+'">税込</th><th style="'+th+'">税抜</th><th style="'+th+'">消費税</th><th style="'+th+'">源泉</th><th style="'+th+'">振込額</th></tr>';
+    _accModelRows.push(['確定日（撮影日）','支払日','氏名','税込','税抜','消費税','源泉所得税','振込額']);
+    body.innerHTML=rows.map(function(v){
+      var c=modelCalc(invInclTotal(v));names[v.modelName]=1;
+      ['incl','tax','excl','wh','net'].forEach(function(k){tot[k]+=c[k];});
+      _accModelRows.push([v.shootDate||'',modelPayDate(v),v.modelName||'',c.incl,c.excl,c.tax,c.wh,c.net]);
+      return'<tr><td style="'+tdl+'">'+esc(v.shootDate||'')+'</td><td style="'+tdl+'">'+esc(modelPayDate(v))+'</td><td style="'+tdl+'">'+esc(v.modelName||'')+'</td>'
+        +'<td style="'+td+'">'+fmtMoney(c.incl)+'</td><td style="'+td+'">'+fmtMoney(c.excl)+'</td><td style="'+td+'">'+fmtMoney(c.tax)+'</td><td style="'+td+'">'+fmtMoney(c.wh)+'</td><td style="'+td+'">'+fmtMoney(c.net)+'</td></tr>';
+    }).join('');
+    var n=Object.keys(names).length;
+    _accModelRows.push(['合計','',n+'人',tot.incl,tot.excl,tot.tax,tot.wh,tot.net]);
+    if(sum)sum.innerHTML='<b>'+esc(cur)+' 支払分：'+n+'人</b>　税込 '+fmtMoney(tot.incl)+'／税抜 '+fmtMoney(tot.excl)+'／源泉所得税 <b>'+fmtMoney(tot.wh)+'</b>／振込額 '+fmtMoney(tot.net)
+      +'<br>税理士さんへ：翌月3日ごろまでにこの表を渡す（ペイジー番号の発行を依頼）。源泉所得税の納付期限は '+esc(modelPayDeadline(cur+'-01'))+'（ペイジー納付）。'+note;
+  }else{
+    var by={};
+    rows.forEach(function(v){
+      var c=modelCalc(invInclTotal(v));
+      var p=by[v.modelName]||(by[v.modelName]={name:v.modelName,incl:0,excl:0,wh:0,count:0,addr:'',my:false,addrDate:''});
+      p.incl+=c.incl;p.excl+=c.excl;p.wh+=c.wh;p.count++;
+      if(v.modelAddress&&(v.shootDate||'')>=p.addrDate){p.addr=v.modelAddress;p.addrDate=v.shootDate||'';}
+      if(v.modelMynumberGiven)p.my=true;
+    });
+    var people=Object.keys(by).map(function(k){return by[k];}).sort(function(a,b){return b.incl-a.incl;});
+    var over=people.filter(function(p){return p.incl>MODEL_REPORT_LIMIT;});
+    head.innerHTML='<tr><th style="'+thl+'">氏名</th><th style="'+th+'">回数</th><th style="'+th+'">税込の合計</th><th style="'+th+'">税抜の合計</th><th style="'+th+'">源泉の合計</th><th style="'+thl+'">支払調書</th><th style="'+thl+'">住所</th><th style="'+thl+'">マイナンバー</th></tr>';
+    _accModelRows.push(['氏名','回数','税込の合計','税抜の合計','源泉所得税の合計','支払調書（5万円超）','住所','マイナンバー（渡したか）']);
+    body.innerHTML=people.map(function(p){
+      var isOver=p.incl>MODEL_REPORT_LIMIT;
+      var warnAddr=isOver&&!p.addr,warnMy=isOver&&!p.my;
+      _accModelRows.push([p.name,p.count,p.incl,p.excl,p.wh,isOver?'対象':'対象外',p.addr,isOver?(p.my?'渡した':'未'):'']);
+      return'<tr><td style="'+tdl+'">'+esc(p.name)+'</td><td style="'+td+'">'+p.count+'</td><td style="'+td+'">'+fmtMoney(p.incl)+'</td><td style="'+td+'">'+fmtMoney(p.excl)+'</td><td style="'+td+'">'+fmtMoney(p.wh)+'</td>'
+        +'<td style="'+tdl+'">'+(isOver?'<span style="color:var(--red);font-weight:500">対象（5万円超）</span>':'対象外')+'</td>'
+        +'<td style="'+tdl+(warnAddr?';color:var(--red)':'')+'">'+(p.addr?esc(p.addr):(warnAddr?'⚠ 未入力':'—'))+'</td>'
+        +'<td style="'+tdl+(warnMy?';color:var(--red)':'')+'">'+(isOver?(p.my?'渡した':'⚠ 未'):'—')+'</td></tr>';
+    }).join('');
+    if(sum)sum.innerHTML='<b>'+esc(cur)+'年（撮影日の年）：'+people.length+'人</b>　うち支払調書の対象（税込の合計が5万円を超えた人）<b>'+over.length+'人</b>'
+      +'<br>税理士さんへ：1月の初めにこの表を渡す（支払調書は1月末までに税理士さんが提出）。対象の人は住所とマイナンバーが必要。マイナンバーの番号は、このツールには書かず、税理士さんに直接渡す。5万円以下の人も記録は残す。'+note;
+  }
+}
+function downloadAccModelCsv(){
+  if(!_accModelRows.length){alert('出力するデータがありません');return;}
+  var sel=document.getElementById('accModelPeriod');
+  var csv='﻿'+_accModelRows.map(function(r){return r.map(function(c){var s=String(c==null?'':c);return/[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',');}).join('\r\n');
+  var blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='撮影モデル_'+(accModelMode==='month'?'月の集計_':'年の集計_')+(sel?sel.value:'')+'.csv';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+}
