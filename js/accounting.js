@@ -167,6 +167,7 @@ function onInvoiceTypeChange(){
   var show=function(id,on){var el=document.getElementById(id);if(el)el.style.display=on?'':'none';};
   show('invModelField',isModel);
   show('invModelCosts',isModel);
+  show('invModelAddressField',modelCanSeeAddress());
   show('invTaxModeGroup',!isModel);
   if(isModel){var inclR=document.querySelector('input[name="invTaxKindRadio"][value="incl"]');if(inclR)inclR.checked=true;}
   show('invInfField',isInf);
@@ -294,7 +295,7 @@ function saveInvoice(){
       receivedDate:document.getElementById('invReceivedDate').value,
       status:document.getElementById('invStatus').value,
       modelName:mName,
-      modelAddress:(document.getElementById('invModelAddress').value||'').trim(),
+      modelAddress:modelCanSeeAddress()?(document.getElementById('invModelAddress').value||'').trim():((DB.invoices.find(function(x){return x.id===id;})||{}).modelAddress||''),
       modelMynumberGiven:!!document.getElementById('invModelMyNumber').checked,
       shootDate:mShoot,shootHours:mHours,hourlyRate:mRate,
       payDate:document.getElementById('invModelPayDate').value||'',
@@ -607,6 +608,8 @@ function invInclTotal(inv){var tax=invTaxableOf(inv),r=invTaxRate(inv)/100;var t
    税理士さんへ：毎月＝翌月3日ごろまでに「月の集計」、毎年＝1月の初めに「年の集計」。
    マイナンバーの番号は保存しない（渡したかどうかだけ記録）。 */
 var MODEL_HOURLY_RATE=1300;
+/* 撮影モデルの住所は石田さんだけが見られる・入力できる（2026-11-10 決定）。ほかの人が編集しても、保存済みの住所は消えない */
+function modelCanSeeAddress(){return typeof canEditCasting==='function'&&canEditCasting();}
 var MODEL_REPORT_LIMIT=50000; /* 支払調書の対象：年の支払額が5万円を超えた人（税込で判定。2026-10-26 石田） */
 
 function modelCalc(incl){
@@ -708,15 +711,15 @@ function renderAccModelLedger(){
     });
     var people=Object.keys(by).map(function(k){return by[k];}).sort(function(a,b){return b.incl-a.incl;});
     var over=people.filter(function(p){return p.incl>MODEL_REPORT_LIMIT;});
-    head.innerHTML='<tr><th style="'+thl+'">氏名</th><th style="'+th+'">回数</th><th style="'+th+'">税込の合計</th><th style="'+th+'">税抜の合計</th><th style="'+th+'">源泉の合計</th><th style="'+thl+'">支払調書</th><th style="'+thl+'">住所</th><th style="'+thl+'">マイナンバー</th></tr>';
+    head.innerHTML='<tr><th style="'+thl+'">氏名</th><th style="'+th+'">回数</th><th style="'+th+'">税込の合計</th><th style="'+th+'">税抜の合計</th><th style="'+th+'">源泉の合計</th><th style="'+thl+'">支払調書</th><th style="'+thl+'">'+(modelCanSeeAddress()?'住所':'')+'</th><th style="'+thl+'">マイナンバー</th></tr>';
     _accModelRows.push(['氏名','回数','税込の合計','税抜の合計','源泉所得税の合計','支払調書（5万円超）','住所','マイナンバー（渡したか）']);
     body.innerHTML=people.map(function(p){
       var isOver=p.incl>MODEL_REPORT_LIMIT;
       var warnAddr=isOver&&!p.addr,warnMy=isOver&&!p.my;
-      _accModelRows.push([p.name,p.count,p.incl,p.excl,p.wh,isOver?'対象':'対象外',p.addr,isOver?(p.my?'渡した':'未'):'']);
+      _accModelRows.push([p.name,p.count,p.incl,p.excl,p.wh,isOver?'対象':'対象外',modelCanSeeAddress()?p.addr:'',isOver?(p.my?'渡した':'未'):'']);
       return'<tr><td style="'+tdl+'">'+esc(p.name)+'</td><td style="'+td+'">'+p.count+'</td><td style="'+td+'">'+fmtMoney(p.incl)+'</td><td style="'+td+'">'+fmtMoney(p.excl)+'</td><td style="'+td+'">'+fmtMoney(p.wh)+'</td>'
         +'<td style="'+tdl+'">'+(isOver?'<span style="color:var(--red);font-weight:500">対象（5万円超）</span>':'対象外')+'</td>'
-        +'<td style="'+tdl+(warnAddr?';color:var(--red)':'')+'">'+(p.addr?esc(p.addr):(warnAddr?'⚠ 未入力':'—'))+'</td>'
+        +'<td style="'+tdl+(warnAddr&&modelCanSeeAddress()?';color:var(--red)':'')+'">'+(!modelCanSeeAddress()?'':(p.addr?esc(p.addr):(warnAddr?'⚠ 未入力':'—')))+'</td>'
         +'<td style="'+tdl+(warnMy?';color:var(--red)':'')+'">'+(isOver?(p.my?'渡した':'⚠ 未'):'—')+'</td></tr>';
     }).join('');
     if(sum)sum.innerHTML='<b>'+esc(cur)+'年（撮影日の年）：'+people.length+'人</b>　うち支払調書の対象（税込の合計が5万円を超えた人）<b>'+over.length+'人</b>'
