@@ -18,8 +18,10 @@ function onInvoiceEstimateChange(){
   }
 }
 
+var invOrderId='';
 function openInvoiceModal(id,opts){
   editingInvoiceId=id||null;
+  invOrderId=(opts&&opts.orderId)||'';
   var titleEl=document.getElementById('invoiceModalTitle');
   if(titleEl)titleEl.textContent=id?'請求書を編集':'請求書を追加';
   /* セレクト初期化 */
@@ -101,6 +103,20 @@ function openInvoiceModal(id,opts){
         calcInvTotal();
       }
     }
+  }
+  /* 発注書からの仮登録：クリエイター費用（税込の報酬額・仮の費用）としてプリフィル */
+  if(opts&&opts.orderId&&!id){
+    var crRadio=document.querySelector('input[name="invTypeRadio"][value="creator"]');
+    if(crRadio)crRadio.checked=true;
+    onInvoiceTypeChange();
+    if(crSel&&opts.creatorId)crSel.value=opts.creatorId;
+    if(opts.storeId)storeSel.value=opts.storeId;
+    document.getElementById('invMakeFee').value=opts.fee||'';
+    var inclRadio=document.querySelector('input[name="invTaxKindRadio"][value="incl"]');if(inclRadio)inclRadio.checked=true;
+    document.getElementById('invIsEstimate').checked=true;
+    onInvoiceEstimateChange();
+    document.getElementById('invNote').value=opts.note||'';
+    calcInvTotal();
   }
   /* キャスティングリンク判定: リンクあり→コンテキスト表示＋セレクト非表示 */
   var castingId=document.getElementById('invCastingId').value;
@@ -281,6 +297,7 @@ function saveInvoice(){
   /* 進捗の変更履歴・経理申請日（既存の値を引き継ぎ、変更があれば履歴に追記） */
   var oldInv=isEdit?DB.invoices.find(function(x){return x.id===id;}):null;
   var newStatus=inv.status;
+  inv.orderId=(oldInv&&oldInv.orderId)||invOrderId||'';
   inv.statusHistory=oldInv&&oldInv.statusHistory?oldInv.statusHistory.slice():[];
   inv.accountingSubmittedDate=oldInv&&oldInv.accountingSubmittedDate||'';
   inv.status=oldInv?(oldInv.status||'pending'):'';

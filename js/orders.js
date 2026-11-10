@@ -483,6 +483,16 @@ function deleteOrder(orderId){
   }
 }
 
+/* 発注書から経理管理へ「仮の費用」を登録する（登録済みなら、その請求書を開く） */
+function orderToAccounting(orderId){
+  var rec=(DB.orders||[]).find(function(x){return x.id===orderId;});
+  if(!rec)return;
+  var exist=(DB.invoices||[]).find(function(v){return v.orderId===orderId;});
+  if(exist){openInvoiceModal(exist.id);return;}
+  openInvoiceModal(null,{orderId:orderId,creatorId:rec.creatorId||'',storeId:rec.storeId||'',fee:rec.feeAmount||'',
+    note:'発注書 '+(rec.number||'')+(rec.subject?'　'+rec.subject:'')});
+}
+
 /* 発注履歴の一覧HTML（店舗詳細・クリエイター詳細で共用） */
 function renderOrderHistoryHtml(list){
   if(!list||!list.length)return'';
@@ -498,6 +508,7 @@ function renderOrderHistoryHtml(list){
         +'<span style="font-size:11px;color:var(--text3);white-space:nowrap">'+fmtD((o.createdAt||'').split('T')[0])+'</span>'
         +'<button class="btn btn-sm" style="white-space:nowrap" onclick="event.stopPropagation();openOrderEdit(\''+o.id+'\')">修正</button>'
         +'<button class="btn btn-sm" style="white-space:nowrap" onclick="event.stopPropagation();redownloadOrder(\''+o.id+'\')">再DL</button>'
+        +(o.cancelled?'':'<button class="btn btn-sm" style="white-space:nowrap" onclick="event.stopPropagation();orderToAccounting(\''+o.id+'\')">'+((DB.invoices||[]).some(function(v){return v.orderId===o.id;})?'経理を開く':'経理に仮登録')+'</button>')
         +'<button class="btn btn-sm" style="white-space:nowrap" onclick="event.stopPropagation();toggleOrderCancelled(\''+o.id+'\')">'+(o.cancelled?'キャンセル解除':'キャンセル')+'</button>'
         +'<button class="btn-ghost-danger" style="white-space:nowrap" onclick="event.stopPropagation();deleteOrder(\''+o.id+'\')">削除</button>'
       +'</div>';
